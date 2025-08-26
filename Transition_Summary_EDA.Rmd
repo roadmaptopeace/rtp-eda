@@ -1,0 +1,150 @@
+---
+title: "Transition Summary EDA"
+author: "Dulce Ruiz"
+date: "2025-08-25"
+output: html_document
+---
+## 0. Set Up & Load
+```{r setup, include=FALSE}
+# ---- Setup ----
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+library(tidyverse)
+library(lubridate)
+knitr::opts_knit$set(root.dir = dirname(rstudioapi::getActiveDocumentContext()$path))
+
+```
+
+```{r }
+library(tidyverse)
+
+library(tidyverse)
+
+data_raw <- read_csv("~/Documents/transition_summary_EDA/data:/transition_data_raw.csv")
+
+glimpse(data_raw)
+```
+
+## 1. Introduction
+```{r}
+#This EDA explores the Transition Summary dataset (n=222), which documents youth who transitioned out of RTP, as reported by Care Managers via FormAssembly.”
+#NOTE: Not analyzing yet, only exploring structure, quality, and distributions.
+```
+## 2. Dimensions, Columns, Types
+```{r}
+# 2.1 Number of rows & columns
+tibble(rows = nrow(data_raw), columns = ncol(data_raw))
+# rows = 222 , columns = 6
+
+# 2.2 Column names
+tibble(column = names(data_raw))
+#Names: Submitted Date, CaseID, Youth ID, What kind of transition/ closure?, When did participant start receiving services from you?, Last date participant received services from you?
+
+# 2.3 Data types (as imported)
+glimpse(data_raw)
+```
+
+## 3. Missing Values
+```{r}
+# Count missing values per column
+colSums(is.na(data_raw))
+
+# Make a cleaned copy with no NAs (drop any row that has NA in any column)
+data_clean <- na.omit(data_raw)
+
+# Quick check
+nrow(data_raw)    # before, 222
+nrow(data_clean)  # after, 218
+```
+
+## 4. Type Conversion (Dates)
+```{r}
+# Convert character dates into proper Date/Datetime columns
+data_typed <- data_clean %>%
+  mutate(
+    Submitted_Date = mdy_hm(`Submitted Date`, tz = "America/Los_Angeles"),
+    Start_Date     = mdy(`When did participant start receiving services from you?`),
+    End_Date       = mdy(`Last date participant received services from you?`)
+  )
+
+glimpse(data_typed)
+```
+
+## 5. Time Coverages in Dataset
+```{r}
+list(
+  submissions_range = range(data_typed$Submitted_Date, na.rm = TRUE),
+  start_range       = range(data_typed$Start_Date, na.rm = TRUE),
+  end_range         = range(data_typed$End_Date, na.rm = TRUE)
+)
+
+#Submissions range: Nov 13, 2021 -> Aug 6, 2025
+
+#Start dates range: Jan 15, 2016 -> Mar 18, 2025
+
+#End dates range: Nov 2, 2021 -> Jun 27, 2025 
+```
+
+## 6. Identifiers & Transition Categories
+```{r}
+tibble(
+  distinct_caseids = n_distinct(data_typed$CaseID),
+  distinct_youth   = n_distinct(data_typed$`Youth ID`),
+  transition_types = n_distinct(data_typed$`What kind of transition/ closure?`)
+)
+
+# Count of each transition type
+transition_counts <- data_typed %>%
+  count(`What kind of transition/ closure?`, sort = TRUE)
+transition_counts
+```
+
+## 7. Service Duration
+```{r}
+data_typed <- data_typed %>%
+  mutate(service_days = as.numeric(End_Date - Start_Date))
+
+summary(data_typed$service_days)
+
+#Min.   :   -64.0   # some youth have an End_Date earlier than Start_Date → data entry issue
+#1st Qu.:    70.0   # 25% of service durations were ≤ 70 days (~2 months)
+#Median :   210.0   # the middle youth stayed ~210 days (~7 months)
+#Mean   :   316.7   # the average youth stayed ~317 days (~10 months)
+#3rd Qu.:   418.8   # 75% of youth stayed ≤ 419 days (~14 months)
+#Max.   :  2219.0   # longest service duration was ~2219 days (~6 years)
+```
+## 8. Visualizations
+```{r}
+#8.1 Service Duration (in months)
+ggplot(data_typed, aes(x = service_days/30)) +   # convert to months
+  geom_histogram(binwidth = 1, fill = "steelblue", color = "white") +
+  labs(title = "Distribution of Service Duration",
+       x = "Service duration (months)", y = "Count")
+
+```
+```{r}
+#8.2 Transition Types
+ggplot(transition_counts, aes(x = reorder(`What kind of transition/ closure?`, n), y = n)) +
+  geom_col(fill = "lightgreen") +
+  coord_flip() +
+  labs(title = "Transition / Closure Types", x = NULL, y = "Count")
+
+```
+## 9. Data Quality Checks
+```{r}
+tibble(
+  negative_durations = sum(data_typed$service_days < 0, na.rm = TRUE),
+  zero_durations     = sum(data_typed$service_days == 0, na.rm = TRUE)
+)
+
+# See rows with negative durations
+data_typed %>%
+  filter(service_days < 0) %>%
+  select(`Youth ID`, CaseID, Start_Date, End_Date, service_days)
+
+
+# See rows with zero durations
+data_typed %>%
+  filter(service_days == 0) %>%
+  select(`Youth ID`, CaseID, Start_Date, End_Date, service_days)
+
+```
